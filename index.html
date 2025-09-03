@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Validação de Certificados</title>
+  <meta name="description" content="Página oficial de validação de certificados">
+  <style>
+    :root { --fg:#111; --muted:#666; --ok:#0a7b34; --no:#b00020; --bd:#e5e5e5; --bg:#fff; }
+    *{box-sizing:border-box}
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu;color:var(--fg);background:var(--bg);
+         max-width:820px;margin:40px auto;padding:0 16px;line-height:1.55}
+    h1{font-size:1.7rem;margin:.2rem 0 .6rem}
+    p.small{font-size:.95rem;color:var(--muted);margin:.2rem 0 1rem}
+    .card{border:1px solid var(--bd);border-radius:14px;padding:16px;margin:16px 0}
+    .ok{color:var(--ok);font-weight:700}
+    .no{color:var(--no);font-weight:700}
+    .muted{color:var(--muted)}
+    input{width:100%;padding:12px 14px;border:1px solid #ccc;border-radius:12px;margin:8px 0 12px}
+    button{padding:12px 16px;border:1px solid #222;background:#222;color:#fff;border-radius:12px;cursor:pointer}
+    button:disabled{opacity:.6;cursor:not-allowed}
+    .row{display:flex;gap:8px;align-items:center}
+    @media (max-width:640px){.row{flex-direction:column;align-items:stretch}}
+    .small{font-size:.95rem}
+    .pill{display:inline-block;font-size:.85rem;padding:4px 10px;border-radius:999px;border:1px solid var(--bd);margin:6px 0}
+    .actions a{display:inline-block;margin-top:8px;text-decoration:none;padding:10px 12px;border:1px solid #222;border-radius:10px}
+  </style>
+</head>
+<body>
+  <h1>Validação de Certificados</h1>
+  <p class="small">Cole o <strong>código</strong> (ex.: <code>FLBI-2025-000123-42</code>) ou pesquise pelo <strong>nome</strong>.
+    Você também pode acessar esta página via QR Code impresso no certificado.</p>
+
+  <div class="row">
+    <input id="code" placeholder="Código (ex.: FLBI-2025-000123-42)" aria-label="Código do certificado" />
+    <button id="btnVerify">Verificar</button>
+  </div>
+
+  <input id="name" placeholder="Pesquisar por nome (opcional)" aria-label="Pesquisar por nome" />
+
+  <div id="result"></div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const params = new URLSearchParams(location.search);
+    const byCode = (a,b) => a.id.localeCompare(b.id, undefined, {numeric:true});
+
+    let DATA = [];
+
+    async function loadData(){
+      const res = await fetch('certificates.json', {cache: 'no-store'});
+      if(!res.ok) throw new Error('Falha ao carregar a base pública.');
+      DATA = await res.json();
+      if(!Array.isArray(DATA)) throw new Error('Formato inválido de certificates.json');
+      DATA.sort(byCode);
+    }
+
+    function safe(t){ return String(t ?? '').replace(/[<>&]/g, s => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[s])); }
+
+    function renderItem(cert){
+      const status = (cert.status || '').toLowerCase() === 'active'
+        ? '<span class="ok">VÁLIDO</span>'
+        : '<span class="no">REVOGADO</span>';
+
+      const pdfLink = cert.pdf_url
+        ? `<div class="actions"><a href="${safe(cert.pdf_url)}" target="_blank" rel="noopener">📄 Abrir certificado (PDF)</a></div>`
+        : '';
+
+      return `
+        <div class="card">
+          <div class="pill">${status}</div>
+          <div><strong>ID:</strong> ${safe(cert.id)}</div>
+          <div><strong>Nome:</strong> ${safe(cert.name)}</div>
+          <div><strong>Programa:</strong> ${safe(cert.program)}</div>
+          <div><strong>Carga horária:</strong> ${safe(cert.hours)}h</div>
+          <div><strong>Emitido em:</strong> ${safe(cert.issued_at)}</div>
+          ${pdfLink}
+        </div>`;
+    }
+
+    function verifyByCode(code){
+      const c = (code || '').trim();
+      if(!c) return $('result').innerHTML = `<p class="muted">Informe um código.</p>`;
+      const cert = DATA.find(x => (x.id||'').toUpperCase() === c.toUpperCase());
+      $('result').innerHTML = cert
+        ? renderItem(cert)
+        : `<div class="card"><span class="no">NÃO ENCONTRADO</span><div class="muted">Confira o código digitado.</div></div>`;
+    }
+
+    function searchByName(name){
+      const n = (name || '').trim().toLowerCase();
+      if(!n){ $('result').innerHTML = ''; return; }
+      const hits = DATA.filter(x => (x.name||'').toLowerCase().includes(n)).slice(0,50);
+      $('result').innerHTML = hits.length
+        ? hits.map(renderItem).join('')
+        : `<div class="card"><span class="no">Nenhum resultado para "${safe(name)}".</span></div>`;
+    }
+
+    // Eventos
+    $('btnVerify').addEventListener('click', () => verifyByCode($('code').value));
+    $('code').addEventListener('keydown', (e) => { if(e.key === 'Enter') verifyByCode(e.target.value) });
+    $('name').addEventListener('input', (e) => searchByName(e.target.value));
+
+    // Carrega e verifica por querystring (?code=...)
+    (async () => {
+      try{
+        await loadData();
+        const codeQS = params.get('code');
+        if(codeQS){
+          $('code').value = codeQS;
+          verifyByCode(codeQS);
+        }
+      }catch(err){
+        $('result').innerHTML = `<div class="card"><span class="no">Erro:</span> <span class="muted">${err.message}</span></div>`;
+      }
+    })();
+  </script>
+</body>
+</html>
